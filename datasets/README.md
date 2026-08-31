@@ -1,7 +1,19 @@
 # Dataset Preparation
 
-Materials records are not included. The archive provides preprocessing code
-and the exact five-split index manifests used for the six benchmark tasks.
+The code repository provides preprocessing code and the exact five-split index
+manifests used for the six benchmark tasks. Processed LMDB records are
+distributed separately in `SemiMat_processed_benchmark_data.tar.gz` and
+`SemiMat_mp5k_unlabeled.tar.gz`.
+
+Extract both archives from the repository root:
+
+```bash
+tar -xzf SemiMat_processed_benchmark_data.tar.gz
+tar -xzf SemiMat_mp5k_unlabeled.tar.gz
+```
+
+This creates the paths expected by all launchers under `datasets/`. Verify each
+download against the accompanying `SHA256SUMS` before extraction.
 
 ## Labeled tasks
 
@@ -79,6 +91,13 @@ datasets/unlabeled/mp-5k/data.lmdb
 
 Alternative roots may be supplied with the `DATA_ROOT` and
 `UNLABELED_ROOT` environment variables.
+
+The alternative MatterGen pool is either produced with
+`scripts/prepare_mattergen_pool.sh` or placed at:
+
+```text
+datasets/unlabeled/generated_mattergen_mp20_pretrained_5k/data.lmdb
+```
 
 Validate the complete layout before launching:
 

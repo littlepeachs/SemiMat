@@ -19,9 +19,9 @@ OUT_ROOT="${OUT_ROOT:-outputs}"
 ULB="${ULB:-mp-5k}"
 
 case "$ARCH" in
-  matrank|matrank_abl_no_anchor|matrank_abl_no_cross_rank|matrank_abl_no_smooth|matrank_abl_no_lbl_rank) ;;
+  supervised|pimodel|meanteacher|mixmatch|rda|clss|matrank|matrank_abl_no_anchor|matrank_abl_no_cross_rank|matrank_abl_no_smooth|matrank_abl_no_lbl_rank) ;;
   *)
-    echo "Unsupported MatRank architecture: $ARCH" >&2
+    echo "Unsupported architecture: $ARCH" >&2
     exit 2
     ;;
 esac
@@ -45,6 +45,11 @@ TEST_LOG="${OUT_ROOT}/run_logs/${TEST_ID}.log"
 
 mkdir -p "${OUT_ROOT}/run_logs"
 
+ULB_ARGS=()
+if [[ "$ARCH" != "supervised" ]]; then
+  ULB_ARGS=(--ulb "$ULB")
+fi
+
 if [[ -e "$CHECKPOINT" && "${FORCE:-0}" != "1" ]]; then
   echo "Checkpoint already exists: $CHECKPOINT" >&2
   echo "Set FORCE=1 to rerun this experiment." >&2
@@ -62,7 +67,7 @@ CUDA_VISIBLE_DEVICES="$GPU" "$PYTHON" -u main.py \
   --dataset "$DATASET" \
   --data-root "$DATA_ROOT" \
   --unlabeled-root "$UNLABELED_ROOT" \
-  --ulb "$ULB" \
+  "${ULB_ARGS[@]}" \
   --arch "$ARCH" \
   >"$TRAIN_LOG" 2>&1
 

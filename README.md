@@ -1,21 +1,26 @@
 # SemiMat and MatRank Reproducibility Code
 
-This repository contains the training framework for MatRank, a
-semi-supervised regression method for materials property prediction.
+This repository contains the training framework for the SemiMat benchmark and
+MatRank, a semi-supervised regression method for materials property prediction.
 It contains source code and configurations only. Datasets, checkpoints, logs,
 predictions, and reported result files are intentionally excluded.
 
 ## Included scope
 
+- Supervised, Pi Model, Mean Teacher, MixMatch, RDA, and CLSS baselines
 - Final MatRank (`matrank`) and the four component ablations reported in the paper
 - SchNet, DimeNet++, ET, and M3GNet backbone configurations
 - Fixed five-split manifests for all six benchmark tasks
 - CSV-to-LMDB preprocessing and split-materialization code
+- MatterGen MP20-pretrained pool conversion and experiment launchers
 - Validation-based checkpoint selection followed by a separate test pass
 - The local Open Catalyst Project runtime modules required by this code
 
-Development variants, OOD experiment code, data, predictions, and result files
-are not part of this package.
+This release covers the fixed-split, in-domain SemiMat benchmark and the
+MatterGen unlabeled-pool experiment. The paper's OOD split construction and OOD
+reporting pipeline remain outside the scope of this public code release. No OOD
+data or OOD result artifacts are included. Checkpoints, logs, predictions, and
+reported result files are also excluded.
 
 ## Environment
 
@@ -61,7 +66,12 @@ from the package root.
 
 Prepare labeled and unlabeled LMDB files with the included preprocessing code,
 as detailed in `datasets/README.md`. The fixed split manifests are included
-under `datasets/manifests/`; no materials records are redistributed.
+under `datasets/manifests/`. The separately distributed data archives are:
+
+- `SemiMat_processed_benchmark_data.tar.gz`: six processed tasks and materialized splits
+- `SemiMat_mp5k_unlabeled.tar.gz`: the MP-5k unlabeled pool
+
+SHA256 checksums are distributed alongside the archives.
 
 ## One run
 
@@ -78,9 +88,12 @@ bash scripts/run_one.sh 2d_gap_opt dimenetpp 0 matrank
 run_one.sh DATASET BACKBONE SPLIT [ARCH] [GPU]
 ```
 
-Supported backbones are `schnet`, `dimenetpp`, `et`, and `m3gnet`. The default
-architecture is `matrank`. Set `PYTHON`, `DATA_ROOT`, `UNLABELED_ROOT`,
-`OUT_ROOT`, or `ULB` in the environment to override their defaults.
+Supported backbones are `schnet`, `dimenetpp`, `et`, and `m3gnet`. Supported
+architectures are `supervised`, `pimodel`, `meanteacher`, `mixmatch`, `rda`,
+`clss`, `matrank`, and the four documented MatRank ablations. The default is
+`matrank`. Set `PYTHON`, `DATA_ROOT`, `UNLABELED_ROOT`, `OUT_ROOT`, or `ULB` in
+the environment to override their defaults. The supervised architecture does
+not load or iterate over the unlabeled pool.
 
 ## Paper experiment launchers
 
@@ -88,6 +101,12 @@ Run the six-task, four-backbone, five-split MatRank grid:
 
 ```bash
 bash scripts/run_main_benchmark.sh
+```
+
+Run the corresponding supervised and semi-supervised baseline grid:
+
+```bash
+bash scripts/run_baselines.sh
 ```
 
 Run the DimeNet++ component ablations on split indices 0--2:
@@ -98,6 +117,33 @@ bash scripts/run_ablation.sh
 
 Both launchers are conservative sequential drivers. A cluster may parallelize
 independent task-backbone-split jobs without changing the configuration.
+
+## MatterGen experiment
+
+The paper uses structures sampled from the official MP20-pretrained MatterGen
+model as an alternative unlabeled pool. Install MatterGen in its own environment
+following the upstream instructions, ensure `mattergen-generate` is available,
+then generate, validate, and convert up to 5,000 structures:
+
+```bash
+bash scripts/prepare_mattergen_pool.sh
+```
+
+`PRETRAINED_NAME`, `MODEL_PATH`, `RAW_DIR`, `POOL_DIR`, `BATCH_SIZE`,
+`NUM_BATCHES`, `MAX_STRUCTURES`, and `GPU` can be overridden. The conversion
+rejects unparsable structures, invalid cells, unsupported elements, non-finite
+coordinates, and atom overlaps, and records counts in `summary.json`.
+
+Run the paper-facing DimeNet++ MatRank experiment on all six tasks and splits
+0--2 with the prepared pool:
+
+```bash
+bash scripts/run_mattergen_experiment.sh
+```
+
+This launcher changes only the unlabeled pool; labeled train/validation/test
+splits, validation checkpoint selection, and held-out test reporting remain
+unchanged.
 
 ## Reporting protocol
 

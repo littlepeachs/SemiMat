@@ -5,3 +5,4 @@ from models.matrank import (
     MatRankAblationNoLabelRank,
     MatRankAblationNoSmooth,
 )
+from models.baselines import CLSS, RDA, MeanTeacher, MixMatch, PiModel, Supervised

@@ -1,6 +1,7 @@
 import os
 import random
 import logging
+import math
 from typing import Optional
 
 import numpy as np
@@ -18,6 +19,66 @@ from ocpmodels.trainers.energy_trainer import EnergyTrainer
 from utils.sampler import DistributedSampler
 from utils.matrank_schedule import unlabeled_loss_weight
 from utils.protocol import assert_training_is_test_free, should_load_test
+
+
+def _normalized_target(batch_list, normalizer):
+    return normalizer.norm(batch_list.y_relaxed)
+
+
+def _consistency_loss(prediction, target):
+    return F.mse_loss(prediction, target.detach())
+
+
+def _sigmoid_rampup(epoch, rampup_epochs):
+    progress = min(max(float(epoch or 0.0) / rampup_epochs, 0.0), 1.0)
+    return math.exp(-5.0 * (1.0 - progress) ** 2)
+
+
+def _compute_supervised_loss(out, batch_list, normalizer, loss_fn, epoch=None):
+    return loss_fn(out, _normalized_target(batch_list, normalizer))
+
+
+def _compute_pi_loss(out, batch_list, normalizer, loss_fn, epoch=None):
+    if not isinstance(out, tuple):
+        return _compute_supervised_loss(out, batch_list, normalizer, loss_fn, epoch)
+    supervised = loss_fn(out[0], _normalized_target(batch_list, normalizer))
+    consistency = _consistency_loss(out[1], out[2])
+    return supervised + _sigmoid_rampup(epoch, 10.0) * consistency
+
+
+def _compute_mean_teacher_loss(out, batch_list, normalizer, loss_fn, epoch=None):
+    return _compute_pi_loss(out, batch_list, normalizer, loss_fn, epoch)
+
+
+def _compute_mixmatch_loss(out, batch_list, normalizer, loss_fn, epoch=None):
+    if not isinstance(out, tuple):
+        return _compute_supervised_loss(out, batch_list, normalizer, loss_fn, epoch)
+    supervised = loss_fn(out[0], _normalized_target(batch_list, normalizer))
+    consistency = _consistency_loss(out[1], out[2])
+    weight = min(max(float(epoch or 0.0) / 4.0, 0.0) * 0.1, 0.1)
+    return supervised + weight * consistency
+
+
+def _compute_rda_loss(out, batch_list, normalizer, loss_fn, epoch=None):
+    if not isinstance(out, tuple):
+        return _compute_supervised_loss(out, batch_list, normalizer, loss_fn, epoch)
+    supervised = loss_fn(out[0], _normalized_target(batch_list, normalizer))
+    consistency = _consistency_loss(out[1], out[2])
+    weight = min(max(float(epoch or 0.0) / 4.0, 0.0), 1.0)
+    return supervised + weight * consistency
+
+
+def _compute_clss_loss(out, batch_list, normalizer, loss_fn, epoch=None):
+    if not isinstance(out, tuple):
+        return _compute_supervised_loss(out, batch_list, normalizer, loss_fn, epoch)
+    from models.baselines import clss_rank_losses
+
+    supervised = loss_fn(out[0], _normalized_target(batch_list, normalizer))
+    feature_rank, prediction_rank = clss_rank_losses(out[2], out[1])
+    auxiliary = 0.02 * feature_rank + 0.1 * prediction_rank
+    weight = min(max(float(epoch or 0.0) / 4.0, 0.0) * 0.2, 0.2)
+    total = supervised + weight * auxiliary
+    return total if torch.isfinite(total) else supervised
 
 
 def _matrank_env_float(name: str, default: float) -> float:
@@ -288,6 +349,12 @@ def _compute_matrank_abl_no_lbl_rank_loss(
 
 
 loss_fn_dict = {
+    "supervised": _compute_supervised_loss,
+    "pimodel": _compute_pi_loss,
+    "meanteacher": _compute_mean_teacher_loss,
+    "mixmatch": _compute_mixmatch_loss,
+    "rda": _compute_rda_loss,
+    "clss": _compute_clss_loss,
     "matrank": _compute_matrank_loss,
     "matrank_abl_no_anchor": _compute_matrank_abl_no_anchor_loss,
     "matrank_abl_no_cross_rank": _compute_matrank_abl_no_cross_rank_loss,
@@ -529,6 +596,13 @@ class PropertyTrainer(EnergyTrainer):
         if model_seed is not None:
             self.load_seed(model_seed)
         super().load_model()
+        if self.config["model"] == "rda":
+            if self.dataset_info["train_ulb_len"] <= 0:
+                raise ValueError("RDA requires a non-empty unlabeled dataset")
+            self._unwrapped_model.initialize_rda(
+                self.dataset_info["train_ulb_len"],
+                self.dataset_info["lb_targets"],
+            )
 
     def _compute_loss(self, out, batch_list, epoch=None):
         try:
@@ -585,7 +659,9 @@ class PropertyTrainer(EnergyTrainer):
                     ulb_batch = None
                 # Forward, loss, backward.
                 with torch.cuda.amp.autocast(enabled=self.scaler is not None):
-                    out = self._forward(batch, ulb_batch, epoch=self.epoch)
+                    out = self._forward(
+                        batch, ulb_batch, epoch=self.epoch, step=self.step
+                    )
                     loss = self._compute_loss(out, batch, epoch=self.epoch)
 
                 loss = self.scaler.scale(loss) if self.scaler else loss
