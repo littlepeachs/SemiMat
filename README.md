@@ -16,12 +16,6 @@ predictions, and reported result files are intentionally excluded.
 - Validation-based checkpoint selection followed by a separate test pass
 - The local Open Catalyst Project runtime modules required by this code
 
-This release covers the fixed-split, in-domain SemiMat benchmark and the
-MatterGen unlabeled-pool experiment. The paper's OOD split construction and OOD
-reporting pipeline remain outside the scope of this public code release. No OOD
-data or OOD result artifacts are included. Checkpoints, logs, predictions, and
-reported result files are also excluded.
-
 ## Environment
 
 The reference environment used Python 3.10, PyTorch 2.1.0 with CUDA 12.1,
